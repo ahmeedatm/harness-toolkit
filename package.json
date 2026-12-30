@@ -1,0 +1,11 @@
+{
+  "name": "harness-toolkit",
+  "version": "0.1.0",
+  "description": "Harness-engineering toolbox: measure, trace (Langfuse), audit and benchmark coding agents.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "htk": "./bin/htk.mjs" },
+  "engines": { "node": ">=22.13" },
+  "scripts": { "test": "node --test tests/*.test.mjs" },
+  "omp": { "extensions": ["./omp/harness-toolkit.js"] }
+}

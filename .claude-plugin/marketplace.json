@@ -1,0 +1,14 @@
+{
+  "name": "harness-toolkit",
+  "owner": {
+    "name": "harness-toolkit"
+  },
+  "plugins": [
+    {
+      "name": "harness-toolkit",
+      "source": "./",
+      "description": "Harness-engineering toolbox"
+    }
+  ],
+  "description": "Harness-engineering toolbox for coding agents"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "harness-toolkit",
+  "version": "0.1.0",
+  "description": "Measure, trace (Langfuse), audit and benchmark coding agents.",
+  "license": "MIT",
+  "author": {
+    "name": "harness-toolkit"
+  }
+}

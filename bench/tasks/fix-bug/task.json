@@ -1,0 +1,6 @@
+{
+  "prompt": "The test suite fails. Fix the bug in the source code so that `node --test` passes. Do not modify the tests.",
+  "verify": "node --test",
+  "protected": ["sum.test.mjs"],
+  "timeoutSec": 300
+}

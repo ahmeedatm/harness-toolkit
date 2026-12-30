@@ -1,0 +1,7 @@
+{
+  "name": "harness-toolkit",
+  "version": "0.1.0",
+  "description": "Measure, trace (Langfuse), audit and benchmark coding agents.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json"
+}
