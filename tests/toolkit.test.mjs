@@ -1,5 +1,6 @@
 // Fixtures are synthetic: no real session data lives in this repository.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -106,8 +107,10 @@ test('long-lived cache writes are priced apart', () => {
 
 let server;
 const received = [];
+let elsewhere = [];
 before(async () => {
   server = createServer((request, response) => {
+    if (request.method === 'GET') return response.end(JSON.stringify({ data: elsewhere }));
     let body = '';
     request.on('data', (chunk) => { body += chunk; });
     request.on('end', () => { received.push({ url: request.url, body: JSON.parse(body) }); response.end('{}'); });
@@ -126,6 +129,15 @@ test('export sends each turn once and keeps content private by default', async (
   assert.equal((await exportSession(session, { cfg })).observations, 1, 'a grown turn sends only what is new');
   const sent = JSON.stringify(received[0].body);
   assert.ok(sent.includes('generation') && !sent.includes('fix it') && !sent.includes('npm test'));
+});
+
+test('a session another exporter already sent is left alone', async () => {
+  const cfg = { publicKey: 'other', secretKey: 'sk', host: `http://127.0.0.1:${server.address().port}` };
+  const session = await findSession('aaaa1111');
+  elsewhere = [{ id: 'theirs' }];
+  await assert.rejects(exportSession(session, { cfg }), /another exporter/);
+  elsewhere = [];
+  assert.equal((await exportSession(session, { cfg })).turns, 1);
 });
 
 test('init never overwrites, and the audit sees what it created', () => {
@@ -152,4 +164,18 @@ test('bench compares variants and restores protected files', async () => {
   const runners = { claude: () => ['sh', ['-c', 'echo no > expected; if [ -f hint ]; then touch "$PWD/done"; fi']] };
   const report = await bench(task, { agents: ['claude'], variants: [null, path.join(tmp, 'variant')], runners, log: () => {} });
   assert.deepEqual(report.summary.map((s) => [s.variant, s.passRate]), [['baseline', 0], ['variant', 1]]);
+});
+
+test('excluded directories and git remotes never leave the machine', async () => {
+  const { exclusionReason } = await import('../src/privacy.mjs');
+  const root = mkdtempSync(path.join(os.tmpdir(), 'htk-private-'));
+  const repo = path.join(root, 'repo');
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@example.com:Acme-Corp/app.git']);
+  assert.match(exclusionReason({ cwd: repo }, { paths: [root] }), /excluded path/);
+  assert.match(exclusionReason({ cwd: repo }, { remotes: ['acme-corp'] }), /excluded git remote/);
+  assert.match(exclusionReason({ cwd: path.join(root, 'gone') }, { remotes: ['acme-corp'] }), /no longer exists/);
+  assert.match(exclusionReason({ cwd: null }, { paths: [root] }), /unknown/);
+  assert.equal(exclusionReason({ cwd: repo }, { paths: [`${repo}-other`], remotes: ['elsewhere'] }), null);
+  await assert.rejects(exportSession({ cwd: repo, turns: [] }, { cfg: { exclude: { paths: [root] } } }), /not sent/);
 });

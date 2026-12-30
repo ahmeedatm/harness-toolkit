@@ -62,6 +62,23 @@ Export automatique à la fin de chaque tour : désactivé par défaut. Pour l'ac
 { "autoExport": true, "publicKey": "pk-lf-...", "secretKey": "sk-lf-...", "host": "https://...", "captureContent": false }
 ```
 
+Deux options du même fichier, pour une instance personnelle :
+
+```json
+{
+  "publicKeyCommand": "security find-generic-password -s langfuse-public -w",
+  "secretKeyCommand": "security find-generic-password -s langfuse-secret -w",
+  "exclude": { "paths": ["~/work"], "remotes": ["acme-corp"] }
+}
+```
+
+- `publicKeyCommand` / `secretKeyCommand` : lisent les clés dans un coffre (ici le trousseau macOS), sans copie en clair.
+- `exclude` : aucun envoi ni score pour une session lancée sous ces dossiers, ou dans un dépôt dont un remote
+  contient un de ces textes. Si la vérification est impossible (dossier disparu), rien ne part. Seul le
+  dossier de la session est vérifié, pas les fichiers qu'elle a lus ailleurs.
+
+Une session déjà présente dans Langfuse, envoyée par un autre outil, n'est pas renvoyée (`--force` pour passer outre).
+
 `captureContent: false` (défaut) : ni prompts, ni réponses, ni commandes ne partent, seulement les noms
 de modèles et d'outils, les tokens, les coûts, les durées, le chemin du projet et l'identifiant de session.
 

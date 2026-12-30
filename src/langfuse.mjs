@@ -1,15 +1,25 @@
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { priceOf, pricing } from './pricing.mjs';
+import { exclusionReason } from './privacy.mjs';
 import { CONFIG_DIR, STATE_DIR, readJson } from './util.mjs';
 
 export function config() {
   const file = readJson(path.join(CONFIG_DIR, 'config.json'), {});
   const env = process.env;
+  // A `...Command` reads the key from a secret store, and only when the key is actually used.
+  const key = (value, command) => {
+    let cached = value;
+    return () => (cached ??= command ? execSync(command, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() : undefined);
+  };
+  const publicKey = key(env.LANGFUSE_PUBLIC_KEY ?? file.publicKey, file.publicKeyCommand);
+  const secretKey = key(env.LANGFUSE_SECRET_KEY ?? file.secretKey, file.secretKeyCommand);
   return {
-    publicKey: env.LANGFUSE_PUBLIC_KEY ?? file.publicKey,
-    secretKey: env.LANGFUSE_SECRET_KEY ?? file.secretKey,
+    get publicKey() { return publicKey(); },
+    get secretKey() { return secretKey(); },
+    exclude: file.exclude,
     host: (env.LANGFUSE_HOST ?? env.LANGFUSE_BASE_URL ?? file.host ?? 'https://cloud.langfuse.com').replace(/\/$/, ''),
     captureContent: env.HTK_CAPTURE_CONTENT ? env.HTK_CAPTURE_CONTENT === '1' : Boolean(file.captureContent),
     autoExport: env.HTK_AUTO_EXPORT ? env.HTK_AUTO_EXPORT === '1' : Boolean(file.autoExport)
@@ -88,15 +98,21 @@ export function toOtlp(session, turns, { captureContent = false, table = pricing
   };
 }
 
-async function post(cfg, endpoint, body, headers = {}) {
+const authorization = (cfg) => `Basic ${Buffer.from(`${cfg.publicKey}:${cfg.secretKey}`).toString('base64')}`;
+
+function assertConfigured(cfg) {
   if (!cfg.publicKey || !cfg.secretKey) {
     throw new Error('Langfuse is not configured: set LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST (see README)');
   }
+}
+
+async function post(cfg, endpoint, body, headers = {}) {
+  assertConfigured(cfg);
   const response = await fetch(`${cfg.host}${endpoint}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: `Basic ${Buffer.from(`${cfg.publicKey}:${cfg.secretKey}`).toString('base64')}`,
+      authorization: authorization(cfg),
       ...headers
     },
     body: JSON.stringify(body),
@@ -110,12 +126,34 @@ async function post(cfg, endpoint, body, headers = {}) {
 // One file per destination and session: a new Langfuse project gets the full history again.
 const stateFile = (session, cfg) => path.join(STATE_DIR, `${session.harness}-${session.id}-${hex(`${cfg.host}|${cfg.publicKey}`, 8)}.json`);
 
+function assertAllowed(session, cfg) {
+  const reason = exclusionReason(session, cfg.exclude);
+  if (reason) throw new Error(`not sent: ${reason} (see "exclude" in ${path.join(CONFIG_DIR, 'config.json')})`);
+}
+
+/** True when another exporter already sent this harness session: sending it again would count it twice. */
+async function alreadyThere(session, cfg) {
+  const filter = JSON.stringify([{ type: 'string', column: 'sessionId', operator: '=', value: session.id }]);
+  const response = await fetch(`${cfg.host}/api/public/v2/observations?limit=1&filter=${encodeURIComponent(filter)}`, {
+    headers: { authorization: authorization(cfg) },
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (response.status === 404) return false; // no v2 API on this server: nothing to compare with
+  if (!response.ok) throw new Error(`Langfuse ${response.status} while looking for session ${session.id}`);
+  return (await response.json()).data?.length > 0;
+}
+
 /**
  * Sends only observations not sent yet, so a hook can call this after every turn. Langfuse does not
  * deduplicate re-sent spans (checked against 4.107): sending one twice counts its cost twice.
  */
 export async function exportSession(session, { force = false, cfg = config() } = {}) {
+  assertAllowed(session, cfg);
+  assertConfigured(cfg);
   const file = stateFile(session, cfg);
+  if (!force && !existsSync(file) && await alreadyThere(session, cfg)) {
+    throw new Error(`not sent: session ${session.id} is already in Langfuse from another exporter (--force sends it anyway and counts it twice)`);
+  }
   const sent = new Set(force ? [] : readJson(file, { spans: [] }).spans);
   const payload = toOtlp(session, session.turns.filter((turn) => turn.calls.length), cfg);
   const scope = payload.resourceSpans[0].scopeSpans[0];
@@ -131,6 +169,7 @@ export async function exportSession(session, { force = false, cfg = config() } =
 
 /** Scores attach to a turn's trace (default: the last one). The id makes re-scoring overwrite. */
 export async function pushScore(session, { name, value, comment, turn }, cfg = config()) {
+  assertAllowed(session, cfg);
   const target = turn == null
     ? session.turns.filter((t) => t.calls.length).at(-1)
     : session.turns[turn];
