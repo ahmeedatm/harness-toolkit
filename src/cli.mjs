@@ -22,7 +22,9 @@ const HELP = `htk — harness-engineering toolbox
   htk bench TASK_DIR --agent claude[:model] [--agent codex] [--variant DIR] [--reps N] [--out FILE]
 
 SESSION is "latest", an id prefix or a transcript path. H is claude, codex, opencode or omp.
-Add --json to any read command.`;
+"latest" is the newest session of ANY directory: pass --cwd (exact directory, not its subfolders) or an id.
+--scores sends htk.tool_error_rate, htk.repeated_calls and, when there are edits and a readable result, htk.verified.
+Add --json to any read command. Exit codes: 0 ok, 1 audit below --min-score, 2 error.`;
 
 const OPTIONS = {
   harness: { type: 'string' }, cwd: { type: 'string' }, limit: { type: 'string' }, json: { type: 'boolean' },
@@ -93,7 +95,7 @@ export async function main(argv) {
       return 0;
     }
     default:
-      console.error(HELP);
+      console.error(`htk: unknown command "${command}"\n\n${HELP}`);
       return 2;
   }
 }

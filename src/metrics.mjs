@@ -3,6 +3,14 @@ import { priceOf, pricing } from './pricing.mjs';
 const IDLE_MS = 5 * 60_000;
 export const VERIFY = /\b((npm|pnpm|yarn|bun)( run)? (test|check|lint|build|typecheck|type-check)|node --test|pytest|cargo (test|check|clippy|build)|go (test|vet|build)|make (test|check|lint|e2e)|just (test|check|lint)|tsc|vitest|jest|playwright test|ruff|mypy|mix test|mvn (test|verify)|gradlew? (test|check)|dotnet (test|build)|init\.sh)\b/;
 
+// `npm test | tail` exits with tail's status, `npm test || true` always with 0: a success proves nothing.
+function hidesResult(command) {
+  if (/pipefail/.test(command)) return false;
+  const match = VERIFY.exec(command);
+  const rest = command.slice(match.index + match[0].length).split(/&&|;|\n/)[0];
+  return /(^|[^|])\|(?!\|)|\|\|\s*(true|echo|:)/.test(rest);
+}
+
 /**
  * Prefer what the harness recorded, but only when it covers the whole transcript: Claude Code restarts its
  * counter when a session is resumed. Otherwise estimate from the price table, and say which it is.
@@ -43,6 +51,8 @@ export function metrics(session, table = pricing()) {
   const checks = tools.filter((entry) => entry.kind === 'shell' && VERIFY.test(entry.command));
   const lastEdit = tools.findLastIndex((entry) => entry.writes && !entry.isError);
   const lastCheck = tools.findLastIndex((entry) => checks.includes(entry));
+  const last = checks.at(-1);
+  const resultHidden = Boolean(last && !last.isError && hidesResult(last.command));
   const promptTokens = tokens.input + tokens.cacheRead + tokens.cacheWrite;
   const errors = tools.filter((entry) => entry.isError).length;
 
@@ -69,7 +79,8 @@ export function metrics(session, table = pricing()) {
       interruptions: turns.filter((turn) => turn.interrupted).length,
       loops,
       verificationRuns: checks.length,
-      lastVerificationFailed: checks.length ? checks.at(-1).isError : null,
+      lastVerificationFailed: last && !resultHidden ? last.isError : null,
+      verificationResultHidden: resultHidden,
       unverifiedEdits: lastEdit >= 0 && lastEdit > lastCheck
     }
   };
@@ -86,11 +97,11 @@ export function formatMetrics(m) {
     `${m.harness} session ${m.session}`,
     `cwd       ${m.cwd ?? '?'}`,
     `models    ${m.models.join(', ') || '?'}`,
-    `cost      ${money(m.cost.usd)}${m.cost.source ? ` (${m.cost.source})` : ''}${m.cost.unpricedCalls ? `, ${m.cost.unpricedCalls} calls unpriced` : ''}`,
+    `cost      ${money(m.cost.usd)}${m.cost.source ? ` (${m.cost.source})` : ''}${m.cost.unpricedCalls ? `, ${m.cost.unpricedCalls} calls unpriced (htk prices may allow an estimate)` : ''}`,
     `time      active ${duration(m.time.activeMs)} · wall ${duration(m.time.wallMs)} · tools ${duration(m.time.toolMs)}`,
     `tokens    in ${n(m.tokens.input)} · out ${n(m.tokens.output)} · cache read ${n(m.tokens.cacheRead)} · write ${n(m.tokens.cacheWrite)} · cache hit ${pct(m.tokens.cacheHitRatio)}`,
     `activity  ${m.activity.turns} turns · ${m.activity.calls} model calls (${m.activity.subagentCalls} sub) · ${m.activity.tools} tool calls · ${m.activity.edits} edits`,
     `quality   ${q.toolErrors} tool errors (${pct(q.toolErrorRate)}) · ${q.interruptions} interruptions · ${q.loops.length} repeated calls`,
-    `verify    ${q.verificationRuns} runs${q.lastVerificationFailed ? ' · LAST ONE FAILED' : ''}${q.unverifiedEdits ? ' · EDITS NOT VERIFIED' : ''}`
+    `verify    ${q.verificationRuns} runs${q.lastVerificationFailed ? ' · LAST ONE FAILED' : ''}${q.verificationResultHidden ? ' · LAST RESULT HIDDEN BY A PIPE OR ||' : ''}${q.unverifiedEdits ? ' · EDITS NOT VERIFIED' : ''}`
   ].join('\n');
 }

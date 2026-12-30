@@ -179,3 +179,20 @@ test('excluded directories and git remotes never leave the machine', async () =>
   assert.equal(exclusionReason({ cwd: repo }, { paths: [`${repo}-other`], remotes: ['elsewhere'] }), null);
   await assert.rejects(exportSession({ cwd: repo, turns: [] }, { cfg: { exclude: { paths: [root] } } }), /not sent/);
 });
+
+test('a piped check that "passed" is not counted as verified', () => {
+  const run = (command, isError = false) => metrics({
+    harness: 'x', id: 'y', turns: [{ index: 0, start: 0, end: 1, calls: [], tools: [
+      { id: 'a', key: 'a', kind: 'edit', writes: true, ts: 0 },
+      { id: 'b', key: 'b', kind: 'shell', command, isError, ts: 1 }
+    ] }]
+  }, {}).quality;
+  for (const hidden of ['npm test 2>&1 | tail -5', 'node --test || true']) {
+    assert.equal(run(hidden).verificationResultHidden, true, hidden);
+    assert.equal(run(hidden).lastVerificationFailed, null, hidden);
+  }
+  for (const clear of ['npm test', 'set -o pipefail; npm test | tail', 'npm test && git log | head', 'npm test 2>&1']) {
+    assert.equal(run(clear).lastVerificationFailed, false, clear);
+  }
+  assert.equal(run('npm test | tail', true).lastVerificationFailed, true);
+});

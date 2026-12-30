@@ -45,6 +45,9 @@ htk init .                         # ajoute les fichiers de harnais manquants, s
 
 Dans un agent, les skills `session-eval`, `harness-audit` et `harness-bench` pilotent ces commandes.
 
+`latest` désigne la session la plus récente, tous dossiers confondus : ajouter `--cwd DIR` (dossier exact,
+sans ses sous-dossiers) ou donner un identifiant.
+
 ## Langfuse
 
 ```bash
@@ -52,6 +55,9 @@ export LANGFUSE_PUBLIC_KEY=pk-lf-... LANGFUSE_SECRET_KEY=sk-lf-... LANGFUSE_HOST
 htk export latest --scores
 htk score latest --name quality.correctness --value 0.8 --comment "tests verts"
 ```
+
+`--scores` envoie `htk.tool_error_rate`, `htk.repeated_calls` et `htk.verified` (absent sans modification de
+fichier, ou si le résultat de la dernière vérification est masqué par un `|` ou un `||`).
 
 Une trace par tour, regroupées par session ; une génération par appel modèle, un span par outil.
 

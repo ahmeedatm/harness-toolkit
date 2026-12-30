@@ -185,6 +185,6 @@ export function signalScores(m) {
   return [
     { name: 'htk.tool_error_rate', value: q.toolErrorRate },
     { name: 'htk.repeated_calls', value: q.loops.length },
-    { name: 'htk.verified', value: m.activity.edits ? Number(!q.unverifiedEdits && !q.lastVerificationFailed) : null }
+    { name: 'htk.verified', value: m.activity.edits ? (q.verificationResultHidden && !q.unverifiedEdits ? null : Number(!q.unverifiedEdits && !q.lastVerificationFailed)) : null }
   ].filter((score) => score.value != null);
 }
